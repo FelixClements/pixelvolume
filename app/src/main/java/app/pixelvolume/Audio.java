@@ -69,6 +69,7 @@ final class Audio {
         ex.execute(() -> {
             try {
                 am.adjustStreamVolume(stream, direction, 0);
+                Log.i(TAG, "adjust " + stream + " " + direction + " -> " + am.getStreamVolume(stream) + "/" + am.getStreamMaxVolume(stream));
             } catch (Throwable t) {
                 Log.w(TAG, "adjust failed", t);
             }

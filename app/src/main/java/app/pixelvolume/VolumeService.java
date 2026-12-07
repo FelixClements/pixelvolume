@@ -152,21 +152,21 @@ public class VolumeService extends AccessibilityService {
         return null;
     }
 
-    /** True when the key should go to the system / app as usual instead of our panel. */
-    private boolean passThrough() {
+    /** Why the key should go to the system / app as usual instead of our panel (null = it is ours). */
+    private String passReason() {
         if (!pm.isInteractive()) {
-            return true; // screen off: music volume, and whatever ColorOS does, stay as they are
+            return "screen off"; // screen off: music volume, and whatever ColorOS does, stay as they are
         }
         if (audio.somethingRinging()) {
-            return true; // ringing phone / alarm: let the system silence it or the alarm app snooze
+            return "ringing"; // ringing phone / alarm: let the system silence it or the alarm app snooze
         }
         if (prefs(this).getBoolean("camera", true)) {
             String front = frontPackage();
             if (front != null && cameras.contains(front)) {
-                return true; // shutter / zoom in camera apps
+                return "camera " + front; // shutter / zoom in camera apps
             }
         }
-        return false;
+        return null;
     }
 
     @Override
@@ -177,11 +177,14 @@ public class VolumeService extends AccessibilityService {
         }
         try {
             if (e.getAction() == KeyEvent.ACTION_DOWN) {
-                if (!enabled(this) || passThrough()) {
+                String why = enabled(this) ? passReason() : "switched off";
+                if (why != null) {
+                    Log.i(TAG, "pass " + KeyEvent.keyCodeToString(k) + ": " + why);
                     consumed.remove(k);
                     return false;
                 }
                 consumed.add(k);
+                Log.i(TAG, "take " + KeyEvent.keyCodeToString(k) + " stream " + audio.keyStream());
                 if (e.getRepeatCount() == 0) {
                     startPress(k);
                 }

@@ -95,13 +95,6 @@ final class Sheet {
         scrim.setOnClickListener(v -> dismiss());
         root.addView(scrim, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
 
-        int navBottom = 0;
-        try {
-            navBottom = wm.getCurrentWindowMetrics().getWindowInsets()
-                    .getInsets(WindowInsets.Type.navigationBars()).bottom;
-        } catch (Throwable ignored) {
-        }
-
         card = Ui.column(svc);
         card.setClickable(true); // touches on the sheet don't reach the scrim
         GradientDrawable bg = new GradientDrawable();
@@ -109,7 +102,7 @@ final class Sheet {
         float r = Ui.dp(28);
         bg.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
         card.setBackground(bg);
-        card.setPadding(Ui.dp(24), Ui.dp(24), Ui.dp(24), Ui.dp(20) + navBottom);
+        card.setPadding(Ui.dp(24), Ui.dp(24), Ui.dp(24), Ui.dp(20));
         FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(Ui.MATCH, Ui.WRAP,
                 Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         root.addView(card, clp);
@@ -155,14 +148,24 @@ final class Sheet {
         bar.addView(done, Ui.lp(Ui.WRAP, Ui.dp(40)));
         card.addView(bar, Ui.lp(Ui.MATCH, Ui.WRAP, 0, Ui.dp(24), 0, 0));
 
+        // Accessibility overlays sit above the navigation bar, so stop the window right above it (when there is one).
+        int height = ViewGroup.LayoutParams.MATCH_PARENT;
+        try {
+            android.view.WindowMetrics m = wm.getCurrentWindowMetrics();
+            int nav = m.getWindowInsets().getInsets(WindowInsets.Type.navigationBars()).bottom;
+            if (nav > 0) {
+                height = m.getBounds().height() - nav;
+            }
+        } catch (Throwable ignored) {
+        }
         WindowManager.LayoutParams lp = new WindowManager.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                height, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
                         | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
                 PixelFormat.TRANSLUCENT);
         lp.setTitle("PixelVolumePanel");
         lp.setFitInsetsTypes(0);
+        lp.gravity = Gravity.TOP;
         lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
         lp.windowAnimations = 0;
         try {
