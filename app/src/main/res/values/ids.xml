@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="icon_tag" type="id" />
+    <item name="ringer_color_tag" type="id" />
+    <item name="ringer_radius_tag" type="id" />
+</resources>

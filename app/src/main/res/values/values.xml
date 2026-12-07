@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="service_description">Pixel-style volume panel. Reads only the volume keys (to show its own panel instead of the ColorOS one) and which app is in front (so camera apps keep using the volume keys as a shutter).</string>
+</resources>
