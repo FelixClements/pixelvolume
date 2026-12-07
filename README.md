@@ -9,6 +9,16 @@ locked bootloader and no root.
 - Volume keys change media volume, or call volume during a call. Holding a key repeats.
 - Works on the lock screen.
 
+## Screenshots
+
+| Panel | Ringer | Volume Panel | Lock screen |
+|:---:|:---:|:---:|:---:|
+| <img src="docs/screenshots/panel.png" width="200" alt="Volume panel with the media slider"> | <img src="docs/screenshots/ringer.png" width="200" alt="Ringer drawer: vibrate, mute, ring"> | <img src="docs/screenshots/volume-panel.png" width="200" alt="Volume Panel with all streams expanded"> | <img src="docs/screenshots/lock-screen.png" width="200" alt="Volume panel on the lock screen"> |
+
+| Dark theme | Dark theme |
+|:---:|:---:|
+| <img src="docs/screenshots/dark-panel.png" width="200" alt="Ringer drawer in dark theme"> | <img src="docs/screenshots/dark-volume-panel.png" width="200" alt="Volume Panel in dark theme"> |
+
 ## How it works
 
 - An accessibility service filters the **physical** volume keys (`flagRequestFilterKeyEvents`). It consumes them and changes the
