@@ -21,9 +21,15 @@ locked bootloader and no root.
   volume window on the next volume change. With Shizuku, Pixel Volume closes it straight away with `ACTION_CLOSE_SYSTEM_DIALOGS`,
   sent as the shell user. Without Shizuku, the Pixel panel just stays up until the ColorOS window has gone.
 
+## Requirements
+
+- Android 15 or newer; made for ColorOS 16 / Realme UI 7 (other ROMs may work but are untested).
+- [Shizuku](https://shizuku.rikka.app/) running (for one-tap setup and for closing the ColorOS volume window).
+
 ## Setup
 
-1. Install the APK and open **Pixel Volume**.
+1. Download `PixelVolume-<version>.apk` from [Releases](https://github.com/FelixClements/pixelvolume/releases), install it and
+   open **Pixel Volume**.
 2. Tap **Grant Shizuku access**, then **Finish setup with Shizuku**. This enables the accessibility service, appending it to the
    existing list, and grants Do Not Disturb access so the ringer can be muted. Or by hand over adb:
    `cmd notification allow_dnd app.pixelvolume`, and enable the service in Settings > Accessibility.
@@ -52,6 +58,16 @@ am broadcast -a app.pixelvolume.SHEET  -n app.pixelvolume/.TestReceiver [--ez ex
 am broadcast -a app.pixelvolume.ADJUST -n app.pixelvolume/.TestReceiver --ei dir 1
 am broadcast -a app.pixelvolume.HIDE   -n app.pixelvolume/.TestReceiver
 ```
+
+## Building
+
+Use JDK 17 or newer and the Android SDK (compileSdk 36), then run `./gradlew assembleDebug`. For a signed release, put
+`release.signing=<path to a properties file with storeFile, storePassword, keyAlias and keyPassword>` in `local.properties`
+and run `./gradlew assembleRelease`.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
 
 ## Credits
 
