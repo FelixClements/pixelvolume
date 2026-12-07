@@ -66,7 +66,9 @@ final class Panel {
     private int stream = AudioManager.STREAM_MUSIC;
     private int ringerMode = -1;
     private int lastIndex = -1;
-    private final Runnable timeout = this::hide;
+    private final Runnable timeout = this::timedOut;
+    /** Until when the panel waits for ColorOS's own lock-screen volume window to go first (uptime ms). */
+    private long coverUntil, coverFrom;
 
     Panel(VolumeService svc, Audio audio) {
         this.svc = svc;
@@ -269,6 +271,40 @@ final class Panel {
                 root.setVisibility(View.GONE);
                 closeDrawer(false);
             }
+        });
+    }
+
+    /**
+     * ColorOS draws its own volume window for every physical key press, in the key policy, before the
+     * accessibility filter sees the key. It sits under our panel, so stay up until it has gone away.
+     */
+    void coverColorOs() {
+        coverFrom = android.os.SystemClock.uptimeMillis();
+        coverUntil = coverFrom + 8000;
+    }
+
+    private void timedOut() {
+        if (!showing || android.os.SystemClock.uptimeMillis() > coverUntil) {
+            hide();
+            return;
+        }
+        Shell.background(() -> {
+            Boolean seen = svc.colorOsDialogShowing();
+            h.post(() -> {
+                // without Shizuku we can't look; ColorOS keeps it ~3.4 s after the last press
+                boolean theirs = seen != null ? seen
+                        : android.os.SystemClock.uptimeMillis() < coverFrom + 3900;
+                if (!showing) {
+                    return;
+                }
+                if (theirs && android.os.SystemClock.uptimeMillis() < coverUntil) {
+                    h.removeCallbacks(timeout);
+                    h.postDelayed(timeout, 150);
+                } else {
+                    coverUntil = 0;
+                    hide();
+                }
+            });
         });
     }
 

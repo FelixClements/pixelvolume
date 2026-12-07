@@ -19,6 +19,7 @@ import android.view.KeyEvent;
 import android.view.ViewConfiguration;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityWindowInfo;
 
 import java.util.HashSet;
 import java.util.Set;
@@ -44,6 +45,9 @@ public class VolumeService extends AccessibilityService {
     private int heldKey;
     private int heldStream;
     private long heldSince;
+    /** Last time a volume key we handled changed the volume (uptime ms). */
+    private long lastKeyChange;
+    private static final String CLOSE_REASON = "pixelvolume";
 
     static SharedPreferences prefs(Context c) {
         return c.getSharedPreferences("volume", Context.MODE_PRIVATE);
@@ -62,6 +66,9 @@ public class VolumeService extends AccessibilityService {
                 panel.hideNow();
                 sheet.dismissNow();
             } else if (Intent.ACTION_CLOSE_SYSTEM_DIALOGS.equals(a)) {
+                if (CLOSE_REASON.equals(i.getStringExtra("reason"))) {
+                    return; // our own, sent to close ColorOS's volume window
+                }
                 panel.hide();
                 sheet.dismiss();
             } else {
@@ -184,10 +191,13 @@ public class VolumeService extends AccessibilityService {
                     return false;
                 }
                 consumed.add(k);
+                lastKeyChange = SystemClock.uptimeMillis();
                 Log.i(TAG, "take " + KeyEvent.keyCodeToString(k) + " stream " + audio.keyStream());
                 if (e.getRepeatCount() == 0) {
                     startPress(k);
                 }
+                // ColorOS adds its own volume window for every physical press (locked or not)
+                panel.coverColorOs();
                 return true;
             } else if (e.getAction() == KeyEvent.ACTION_UP) {
                 if (consumed.remove(k)) {
@@ -235,10 +245,34 @@ public class VolumeService extends AccessibilityService {
     private void step() {
         int dir = heldKey == KeyEvent.KEYCODE_VOLUME_UP ? AudioManager.ADJUST_RAISE : AudioManager.ADJUST_LOWER;
         int stream = heldStream;
+        boolean first = SystemClock.uptimeMillis() - heldSince < 200;
         audio.adjust(stream, dir, () -> {
+            lastKeyChange = SystemClock.uptimeMillis();
+            if (first && Shell.ready()) {
+                // ColorOS shows its window right after this change; close it before it gets on screen.
+                h.postDelayed(() -> Shell.closeSystemDialogs(CLOSE_REASON), 30);
+            }
             panel.show(stream);
             sheet.refresh();
         });
+    }
+
+    /** Whether ColorOS's own volume window is on screen. Blocking; call off the main thread. */
+    Boolean colorOsDialogShowing() {
+        if (!Shell.ready()) {
+            return null;
+        }
+        String out = Shell.exec("dumpsys window windows | grep -c ' OplusVolumeDialogImpl}'");
+        return out == null ? null : !out.trim().equals("0");
+    }
+
+    /** adb test hook: one key press worth of change, exactly like a real key. */
+    void testAdjust(int dir) {
+        heldStream = audio.keyStream();
+        heldKey = dir > 0 ? KeyEvent.KEYCODE_VOLUME_UP : KeyEvent.KEYCODE_VOLUME_DOWN;
+        panel.show(heldStream);
+        step();
+        heldKey = 0;
     }
 
     private void stopRepeat() {
@@ -251,6 +285,12 @@ public class VolumeService extends AccessibilityService {
         if (panel == null) {
             return;
         }
+        if (e.getEventType() == AccessibilityEvent.TYPE_WINDOWS_CHANGED
+                && (e.getWindowChanges() & AccessibilityEvent.WINDOWS_CHANGE_ADDED) != 0
+                && SystemClock.uptimeMillis() - lastKeyChange < 1500) {
+            closeColorOsWindow(e.getWindowId());
+            return;
+        }
         if (e.getEventType() == AccessibilityEvent.TYPE_VIEW_CLICKED) {
             CharSequence pkg = e.getPackageName();
             if (pkg != null && "com.android.systemui".contentEquals(pkg)) {
@@ -261,6 +301,34 @@ public class VolumeService extends AccessibilityService {
                     sheet.dismiss();
                 }
             }
+        }
+    }
+
+    /**
+     * ColorOS SystemUI watches the raw volume keys (OplusKeyEventManager, ahead of the accessibility filter) and
+     * shows its own volume window when the next volume change comes in. We can't stop that, so close it as soon
+     * as it appears. Only system windows from SystemUI that look like the volume dialog are touched.
+     */
+    private void closeColorOsWindow(int windowId) {
+        try {
+            for (AccessibilityWindowInfo w : getWindows()) {
+                if (w.getId() != windowId || w.getType() != AccessibilityWindowInfo.TYPE_SYSTEM) {
+                    continue;
+                }
+                AccessibilityNodeInfo root = w.getRoot();
+                CharSequence pkg = root != null ? root.getPackageName() : null;
+                CharSequence title = w.getTitle();
+                String id = root != null ? root.getViewIdResourceName() : null;
+                boolean volume = (title != null && title.toString().toLowerCase(java.util.Locale.ROOT).contains("volume"))
+                        || (id != null && id.toLowerCase(java.util.Locale.ROOT).contains("volume"));
+                Log.i(TAG, "window added: " + title + " pkg " + pkg + " id " + id + " -> " + (volume ? "close" : "keep"));
+                if (volume && pkg != null && "com.android.systemui".contentEquals(pkg) && Shell.ready()) {
+                    Shell.closeSystemDialogs(CLOSE_REASON);
+                }
+                return;
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "closeColorOsWindow failed", t);
         }
     }
 

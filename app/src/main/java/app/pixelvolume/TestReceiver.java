@@ -27,6 +27,9 @@ public class TestReceiver extends BroadcastReceiver {
                     s.sheet().expandForTest();
                 }
                 break;
+            case "app.pixelvolume.ADJUST":
+                s.testAdjust(i.getIntExtra("dir", AudioManager.ADJUST_RAISE));
+                break;
             case "app.pixelvolume.HIDE":
                 s.panel().hide();
                 s.sheet().dismiss();

@@ -91,6 +91,56 @@ final class Shell {
         }
     }
 
+    private static final ExecutorService FAST = Executors.newSingleThreadExecutor();
+    private static Object activityManager;
+    private static Method broadcast;
+
+    /**
+     * Sends ACTION_CLOSE_SYSTEM_DIALOGS (with our own "reason") as the shell user, straight through the Shizuku
+     * binder, which takes a few ms instead of the ~100 ms of spawning `am`. Falls back to `am` if the hidden
+     * IActivityManager call can't be made.
+     */
+    static void closeSystemDialogs(String reason) {
+        FAST.execute(() -> {
+            android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_CLOSE_SYSTEM_DIALOGS)
+                    .addFlags(android.content.Intent.FLAG_RECEIVER_FOREGROUND)
+                    .putExtra("reason", reason);
+            try {
+                if (broadcast == null) {
+                    android.os.IBinder b = new rikka.shizuku.ShizukuBinderWrapper(
+                            rikka.shizuku.SystemServiceHelper.getSystemService("activity"));
+                    activityManager = Class.forName("android.app.IActivityManager$Stub")
+                            .getMethod("asInterface", android.os.IBinder.class).invoke(null, b);
+                    for (Method m : activityManager.getClass().getMethods()) {
+                        if (m.getName().equals("broadcastIntentWithFeature")) {
+                            broadcast = m;
+                        }
+                    }
+                }
+                Class<?>[] types = broadcast.getParameterTypes();
+                Object[] args = new Object[types.length];
+                // ints in order: resultCode, appOp (OP_NONE), userId
+                int[] ints = {0, -1, android.os.Process.myUid() / 100000};
+                int n = 0;
+                for (int k = 0; k < types.length; k++) {
+                    Class<?> t = types[k];
+                    if (t == android.content.Intent.class) {
+                        args[k] = i;
+                    } else if (t == int.class) {
+                        args[k] = n < ints.length ? ints[n++] : 0;
+                    } else if (t == boolean.class) {
+                        args[k] = false;
+                    }
+                }
+                broadcast.invoke(activityManager, args);
+            } catch (Throwable t) {
+                Log.w(TAG, "binder broadcast failed, using am", t);
+                broadcast = null;
+                run("am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS --es reason " + reason + " >/dev/null");
+            }
+        });
+    }
+
     static void background(Runnable r) {
         EX.execute(r);
     }

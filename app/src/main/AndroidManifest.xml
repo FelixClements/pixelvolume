@@ -52,6 +52,7 @@
                 <action android:name="app.pixelvolume.DRAWER" />
                 <action android:name="app.pixelvolume.SHEET" />
                 <action android:name="app.pixelvolume.HIDE" />
+                <action android:name="app.pixelvolume.ADJUST" />
             </intent-filter>
         </receiver>
     </application>
