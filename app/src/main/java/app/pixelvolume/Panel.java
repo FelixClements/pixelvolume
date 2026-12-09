@@ -62,11 +62,13 @@ final class Panel {
     private boolean showing;
     private boolean drawerOpen;
     private float drawer; // 0 closed .. 1 open
+    private float bgMorph; // 0 round (30dp top) .. 1 squared (12dp top, open & top button unselected)
     private ValueAnimator drawerAnim;
     private int stream = AudioManager.STREAM_MUSIC;
     private int ringerMode = -1;
     private int lastIndex = -1;
     private final Runnable timeout = this::timedOut;
+    private final Runnable closeDrawerTask = () -> closeDrawer(true);
     /** Until when the panel waits for ColorOS's own lock-screen volume window to go first (uptime ms). */
     private long coverUntil, coverFrom;
 
@@ -387,14 +389,24 @@ final class Panel {
         return 0;
     }
 
-    private int ringerIcon(int mode) {
+    private int ringerIcon(int mode, boolean closedSelected) {
         switch (mode) {
             case AudioManager.RINGER_MODE_SILENT:
                 return R.drawable.ic_speaker_mute;
             case AudioManager.RINGER_MODE_VIBRATE:
                 return R.drawable.ic_volume_ringer_vibrate;
             default:
-                return audio.get(AudioManager.STREAM_RING) == 0 ? R.drawable.ic_speaker_mute : R.drawable.ic_speaker_on;
+                return closedSelected && audio.get(AudioManager.STREAM_RING) == 0
+                        ? R.drawable.ic_speaker_mute : R.drawable.ic_speaker_on;
+        }
+    }
+
+    private void updateRingerIcons() {
+        int selected = slotOf(ringerModeInternalSafe());
+        for (int i = 0; i < 3; i++) {
+            if (ringer[i] != null) {
+                ringer[i].setImageResource(ringerIcon(RINGER_MODES[i], !drawerOpen && i == selected));
+            }
         }
     }
 
@@ -404,10 +416,11 @@ final class Panel {
             return;
         }
         int selected = slotOf(ringerModeInternalSafe());
+        int topSlot = RINGER_MODES.length - 1;
         for (int i = 0; i < 3; i++) {
             ImageView b = ringer[i];
             boolean sel = i == selected;
-            b.setImageResource(ringerIcon(RINGER_MODES[i]));
+            b.setImageResource(ringerIcon(RINGER_MODES[i], !drawerOpen && sel));
             int fg = sel ? pal.onPrimary : pal.onSurface;
             int bg = sel ? pal.primary : pal.surfaceContainerHighest;
             float radius = Ui.dp(sel ? 20 : 12);
@@ -421,7 +434,7 @@ final class Panel {
                         new InsetDrawable(shape, Ui.dp(4)), null));
             }
             if (animate) {
-                animateShape(b, shape, bg, fg, radius);
+                animateShape(b, shape, bg, fg, radius, i == topSlot);
             } else {
                 shape.setColor(bg);
                 shape.setCornerRadius(radius);
@@ -431,10 +444,16 @@ final class Panel {
             }
             b.setContentDescription(ringerName(RINGER_MODES[i]));
         }
+        if (!animate) {
+            bgMorph = selected == topSlot ? 0f : drawer;
+            if (root != null) {
+                root.invalidate();
+            }
+        }
         layoutRinger();
     }
 
-    private void animateShape(ImageView b, GradientDrawable shape, int toBg, int toFg, float toRadius) {
+    private void animateShape(ImageView b, GradientDrawable shape, int toBg, int toFg, float toRadius, boolean isTop) {
         Object c = b.getTag(R.id.ringer_color_tag);
         Object r = b.getTag(R.id.ringer_radius_tag);
         int fromBg = c instanceof Integer ? (Integer) c : toBg;
@@ -442,8 +461,17 @@ final class Panel {
         int fromFg = b.getImageTintList() != null ? b.getImageTintList().getDefaultColor() : toFg;
         b.setTag(R.id.ringer_color_tag, toBg);
         b.setTag(R.id.ringer_radius_tag, toRadius);
+        boolean morphTopBg = isTop && Math.abs(toRadius - fromRadius) > 0.5f;
+        boolean becomingRound = toRadius > fromRadius;
         // Corner morph: spring (800, 0.6); colour: fast spring (3800, 1).
-        Spring corner = new Spring(800f, 0.6f, 0.001f, v -> shape.setCornerRadius(fromRadius + (toRadius - fromRadius) * v));
+        Spring corner = new Spring(800f, 0.6f, 0.001f, v -> {
+            shape.setCornerRadius(fromRadius + (toRadius - fromRadius) * v);
+            if (morphTopBg && root != null) {
+                float t = Math.max(0f, Math.min(1f, v));
+                bgMorph = becomingRound ? 1f - t : t;
+                root.invalidate();
+            }
+        });
         Spring color = new Spring(3800f, 1f, 0.001f, v -> {
             float t = Math.max(0f, Math.min(1f, v));
             shape.setColor(blend(fromBg, toBg, t));
@@ -483,15 +511,19 @@ final class Panel {
         if (mode == AudioManager.RINGER_MODE_SILENT && !audio.canSilence()) {
             Log.w(TAG, "no Do Not Disturb access; mute may be refused");
         }
+        h.removeCallbacks(closeDrawerTask);
         ringerMode = mode;
         styleRinger(true);
         haptic(mode);
         audio.setRinger(mode, () -> {
-            ringerMode = audio.am.getRingerMode();
-            styleRinger(false);
+            int actual = audio.am.getRingerMode();
+            if (actual != ringerMode) {
+                ringerMode = actual;
+                styleRinger(false);
+            }
             svc.sheet().refresh();
         });
-        h.postDelayed(() -> closeDrawer(true), 300);
+        h.postDelayed(closeDrawerTask, 300);
     }
 
     private void haptic(int mode) {
@@ -509,12 +541,16 @@ final class Panel {
         if (root == null) {
             return;
         }
+        h.removeCallbacks(closeDrawerTask);
         drawerOpen = true;
+        updateRingerIcons();
         animateDrawer(1f);
     }
 
     private void closeDrawer(boolean animate) {
+        h.removeCallbacks(closeDrawerTask);
         drawerOpen = false;
+        updateRingerIcons();
         if (animate) {
             animateDrawer(0f);
         } else {
@@ -538,6 +574,11 @@ final class Panel {
 
     private void setDrawer(float f) {
         drawer = f;
+        if (slotOf(ringerModeInternalSafe()) != RINGER_MODES.length - 1) {
+            bgMorph = f;
+        } else if (f == 0f) {
+            bgMorph = 0f;
+        }
         layoutRinger();
         if (root != null) {
             root.invalidate();
@@ -621,30 +662,22 @@ final class Panel {
         }
 
         Region touchable() {
-            int top = Math.round(Math.min(bg.top, sliderTop - Ui.dp(52)));
-            if (drawer > 0) {
-                top = Math.round(Math.min(top, drawerTop()));
-            }
-            return new Region(Math.round(bg.left), top, Math.round(bg.right), Math.round(bg.bottom));
+            return new Region(Math.round(bg.left), Math.round(drawerTop()), Math.round(bg.right), Math.round(bg.bottom));
         }
 
         @Override
         protected void dispatchDraw(Canvas canvas) {
             if (pal != null) {
                 bgPaint.setColor(pal.surface);
-                // ringer drawer pill (surface, 30dp corners), grows upward behind the ringer buttons
-                if (drawer > 0.001f) {
-                    tmp.set(bg.left, drawerTop(), bg.right, bg.top + Ui.dp(30));
-                    bgPaint.setAlpha(Math.round(255 * Math.min(1f, drawer * 3f)));
-                    canvas.drawRoundRect(tmp, Ui.dp(30), Ui.dp(30), bgPaint);
-                    bgPaint.setAlpha(255);
-                }
-                // main pill; its top corners morph 30dp -> 12dp while the drawer is open
-                float top = Ui.dp(30) + (Ui.dp(12) - Ui.dp(30)) * drawer;
+                // Single pill matching volume_dialog_background + ringer_buttons_background:
+                // wraps the closed ringer button with 10dp top margin (30dp top radius), grows up
+                // with the drawer, and morphs top corners 30dp -> 12dp when the top button is square.
+                tmp.set(bg.left, drawerTop(), bg.right, bg.bottom);
+                float top = Ui.dp(30) + (Ui.dp(12) - Ui.dp(30)) * Math.max(0f, Math.min(1f, bgMorph));
                 float bottom = Ui.dp(30);
                 float[] radii = {top, top, top, top, bottom, bottom, bottom, bottom};
                 path.reset();
-                path.addRoundRect(bg, radii, Path.Direction.CW);
+                path.addRoundRect(tmp, radii, Path.Direction.CW);
                 canvas.drawPath(path, bgPaint);
             }
             super.dispatchDraw(canvas);
